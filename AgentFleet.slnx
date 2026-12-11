@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentFleet.Dashboard/AgentFleet.Dashboard.csproj" />
+    <Project Path="src/AgentFleet.Orchestrator/AgentFleet.Orchestrator.csproj" />
+    <Project Path="src/AgentFleet.PlannerAgent/AgentFleet.PlannerAgent.csproj" />
+    <Project Path="src/AgentFleet.ResearcherAgent/AgentFleet.ResearcherAgent.csproj" />
+    <Project Path="src/AgentFleet.ServiceDefaults/AgentFleet.ServiceDefaults.csproj" />
+    <Project Path="src/AgentFleet.Shared/AgentFleet.Shared.csproj" />
+    <Project Path="src/AgentFleet.WriterAgent/AgentFleet.WriterAgent.csproj" />
+  </Folder>
+</Solution>

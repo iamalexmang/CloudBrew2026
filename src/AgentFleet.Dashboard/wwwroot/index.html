@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cancelled concert — agent fleet</title>
+<style>
+  :root { --bg:#0d1014; --panel:#161b22; --line:#2a313c; --text:#e8ecf1; --dim:#8b96a5; --bad:#ff6b5e; --good:#4fd08a; --warn:#f2c14e; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font:18px/1.4 ui-sans-serif,system-ui,sans-serif; padding:20px 28px; }
+  .mono, .num, .pill, .steps, #events { font-family:ui-monospace,"SF Mono",Menlo,monospace; }
+  header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:16px; }
+  h1 { font-size:22px; font-weight:600; margin-right:auto; }
+  button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
+  button:hover { border-color:var(--dim); }
+  button:focus-visible { outline:2px solid var(--warn); outline-offset:2px; }
+  button.on { background:var(--bad); border-color:var(--bad); color:#190a08; font-weight:600; }
+  .pill { border-radius:999px; padding:6px 14px; font-size:16px; }
+  .pill.up { border-color:var(--good); color:var(--good); }
+  .pill.down { border-color:var(--bad); background:var(--bad); color:#190a08; }
+  .pill.working { border-color:var(--warn); background:var(--warn); color:#1a1300; font-weight:600; }
+  .now { font-size:20px; color:var(--warn); min-height:28px; margin-bottom:10px; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 22px; }
+  h2 { font-size:15px; font-weight:600; letter-spacing:.02em; color:var(--dim); margin-bottom:10px; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .num { font-size:54px; font-weight:600; line-height:1.05; }
+  .num small { font-size:24px; color:var(--dim); font-weight:400; }
+  .label { font-size:14px; color:var(--dim); }
+  .bad { color:var(--bad); } .good { color:var(--good); } .warn { color:var(--warn); }
+  .steps { font-size:17px; display:flex; flex-direction:column; gap:6px; }
+  .pass { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pass b { color:var(--dim); font-weight:400; width:110px; }
+  .step { border:1px solid var(--line); border-radius:5px; padding:2px 9px; }
+  .step.replayed { color:var(--dim); }
+  .step.executed { border-color:var(--good); color:var(--good); }
+  #events { font-size:15px; color:var(--dim); white-space:pre; overflow:hidden; }
+  .note { font-size:14px; color:var(--dim); margin-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>A concert was cancelled. Every ticket holder needs an offer.</h1>
+  <span class="label">amber = thinking right now · click an agent to kill it</span>
+  <span id="fleet"></span>
+  <button id="chaos" onclick="post('/chaos/' + (state.chaos ? 'off' : 'on'))">Chaos</button>
+  <button onclick="post('/reset')">Reset</button>
+</header>
+
+<div class="bar">
+  <button onclick="run('naive')">Run naive</button>
+  <button onclick="run('dapr')">Run Dapr</button>
+  <button onclick="run('dapr',1,true)">Run Dapr + wait for the customer</button>
+  <button onclick="post('/approve')">Customer accepts</button>
+  <button onclick="run('both',30)">30 ticket holders</button>
+  <button id="arm" style="margin-left:auto" onclick="armed = !armed; tick()">Kill writer at the last step</button>
+</div>
+
+<div class="grid">
+  <section><h2>NAIVE FLEET — hardcoded URLs, shared key, state in memory</h2><div class="now mono" id="naivenow"></div><div class="stats" id="naive"></div></section>
+  <section><h2>DAPR FLEET — durable workflow, service invocation</h2><div class="now mono" id="daprnow"></div><div class="stats" id="dapr"></div></section>
+  <section style="grid-column:1/-1">
+    <h2>UNDER THE HOOD — every pass through the latest Dapr workflow <span id="hoodid" class="mono"></span></h2>
+    <div class="steps" id="hood"></div>
+    <div class="note">Grey = replayed from history, no model call. Green = executed on this pass.</div>
+  </section>
+  <section style="grid-column:1/-1"><h2>EVENTS</h2><div id="events"></div>
+    <div class="note">Model calls are counted for real. Tokens are an estimate (≈2,500 per call).</div></section>
+</div>
+
+<script>
+let state = {};
+let armed = false;
+const post = (url, body) => fetch(url, { method:'POST', headers:{'content-type':'application/json'}, body: body ? JSON.stringify(body) : undefined });
+const run = (mode, n = 1, approval = false) => post('/run', { mode, n, approval });
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const stat = (value, label, cls = '') => `<div><div class="num ${cls}">${value}</div><div class="label">${label}</div></div>`;
+
+function side(s, ideal) {
+  const per = s.perBrief ?? '–';
+  return stat(`${s.delivered}<small>/${s.total}</small>`, 'customers served', s.total && s.delivered === s.total ? 'good' : '')
+       + stat(s.lost, 'customers left with nothing', s.lost ? 'bad' : '')
+       + stat(per, `model calls per customer (ideal ${ideal})<br>${s.modelCalls} calls ≈ ${(s.modelCalls * 2.5).toFixed(0)}k tokens`, s.perBrief > ideal * 1.5 ? 'bad' : s.perBrief > ideal ? 'warn' : s.perBrief ? 'good' : '')
+       + stat(s.duplicates + s.orphaned, `wrong emails<br>${s.duplicates} duplicate · ${s.orphaned} about an offer that never came`, s.duplicates + s.orphaned ? 'bad' : '');
+}
+
+async function tick() {
+  try {
+    state = await (await fetch('/state')).json();
+    fleet.innerHTML = state.fleet.map(a => `<button class="pill ${!a.up ? 'down' : a.working ? 'working' : 'up'}" onclick="post('/kill/${a.name}')">${a.name}</button>`).join(' ');
+    chaos.className = state.chaos ? 'on' : '';
+    chaos.textContent = state.chaos ? 'Chaos ON' : 'Chaos';
+    naive.innerHTML = side(state.naive, state.ideal);
+    arm.className = armed ? 'on' : '';
+    // armed: kill the writer the moment a run reaches the last step (the email has already gone out)
+    if (armed && [state.naive.now, state.dapr.now].some(n => n && n.startsWith('writer is confirming'))) { armed = false; post('/kill/writer'); }
+    naivenow.textContent = state.naive.now ? 'now: ' + state.naive.now : '';
+    daprnow.textContent = state.dapr.now ? 'now: ' + state.dapr.now : '';
+    dapr.innerHTML = side(state.dapr, state.ideal);
+    const h = state.hood;
+    hoodid.textContent = h ? `· ${h.id} · ${h.waiting ? 'WAITING FOR THE CUSTOMER' : h.status} · ${h.modelCalls} model calls` : '';
+    hoodid.className = 'mono ' + (h?.waiting ? 'warn' : '');
+    // Collapse identical consecutive passes (retries, fan-out completions) into one row.
+    const rows = [];
+    for (const p of (h?.passes ?? []).filter(p => p.length)) {
+      const html = p.map(s => `<span class="step ${s.replayed ? 'replayed' : 'executed'}">${s.replayed ? '↩' : '▶'} ${esc(s.step)}</span>`).join('');
+      if (rows.length && rows.at(-1).html === html) rows.at(-1).n++; else rows.push({ html, n: 1 });
+    }
+    hood.innerHTML = rows.map(r => `<div class="pass"><b>${r.n > 1 ? r.n + ' passes' : 'pass'}</b>${r.html}</div>`).join('');
+    events.textContent = state.events.join('\n');
+  } catch {}
+}
+setInterval(tick, 400); tick();
+</script>
+</body>
+</html>

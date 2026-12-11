@@ -1,0 +1,17 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: statestore
+spec:
+  type: state.redis
+  version: v1
+  metadata:
+    - name: redisHost
+      value: localhost:6379
+    - name: redisPassword
+      value: ""
+    # Dapr Workflow is built on actors, which require an actor-capable state store.
+    - name: actorStateStore
+      value: "true"
+# Local Redis comes from `dapr init` (the dapr_redis container on :6379).
+# On AKS this same component is swapped for Azure Cosmos DB — the app code never changes.

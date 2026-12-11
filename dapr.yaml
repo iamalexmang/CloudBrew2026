@@ -1,0 +1,36 @@
+# Dapr multi-app run: starts all four apps, each with its own sidecar, sharing the
+# local component set. Robust, CI-friendly runtime path:  `dapr run -f dapr.yaml`
+# (The Aspire AppHost is the alternative F5 dev-loop path with a live dashboard.)
+version: 1
+common:
+  resourcesPath: ./dapr/components
+apps:
+  - appID: orchestrator
+    appDirPath: ./src/AgentFleet.Orchestrator/
+    appPort: 5100
+    daprHTTPPort: 3500
+    daprGRPCPort: 50001
+    command: ["dotnet", "run", "--no-build", "--urls", "http://localhost:5100"]
+  - appID: planner-agent
+    appDirPath: ./src/AgentFleet.PlannerAgent/
+    appPort: 5101
+    daprHTTPPort: 3501
+    daprGRPCPort: 50002
+    command: ["dotnet", "run", "--no-build", "--urls", "http://localhost:5101"]
+  - appID: researcher-agent
+    appDirPath: ./src/AgentFleet.ResearcherAgent/
+    appPort: 5102
+    daprHTTPPort: 3502
+    daprGRPCPort: 50003
+    command: ["dotnet", "run", "--no-build", "--urls", "http://localhost:5102"]
+  - appID: writer-agent
+    appDirPath: ./src/AgentFleet.WriterAgent/
+    appPort: 5103
+    daprHTTPPort: 3503
+    daprGRPCPort: 50004
+    command: ["dotnet", "run", "--no-build", "--urls", "http://localhost:5103"]
+  # Not part of the fleet: the stage dashboard + fake mail server + model-call meter.
+  - appID: dashboard
+    appDirPath: ./src/AgentFleet.Dashboard/
+    appPort: 5199
+    command: ["dotnet", "run", "--no-build", "--urls", "http://localhost:5199"]

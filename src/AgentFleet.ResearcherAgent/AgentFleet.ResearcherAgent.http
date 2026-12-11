@@ -1,0 +1,6 @@
+@AgentFleet.ResearcherAgent_HostAddress = http://localhost:5281
+
+GET {{AgentFleet.ResearcherAgent_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
